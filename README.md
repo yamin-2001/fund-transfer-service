@@ -1035,3 +1035,18 @@ curl -s http://localhost:8082/api/transfers \
   placeholder in `SagaTimeoutSweeper`, so it will not appear in a bound-properties dump.
 - **The `transfers` table grows forever.** Only `processed_events` (older than 14 days) and the published
   outbox rows (older than 7 days) are cleaned up.
+
+# Fund Transfer Service
+
+**Part of the Banking Microservices Project**
+
+Developed and maintained by **Jahid Hasan**
+
+- **Author:** Jahid Hasan
+- **GitHub:** [Md-Jahid-Hasan-10](https://github.com/Md-Jahid-Hasan-10)
+- **Repository:** [fund-transfer-service](https://github.com/Md-Jahid-Hasan-10/fund-transfer-service)
+- **Project:** Banking Microservices
+- **Application Port:** `8082`
+- **Management/Metrics Port:** `18082`
+
+> The orchestrator of money movement in the banking platform. It owns the `transfers` table and coordinates transfers, deposits, and withdrawals through saga workflows. It communicates with Account, Charge Fee, Core Banking, OTP, and Notification services.
