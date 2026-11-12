@@ -1,9 +1,14 @@
 package com.banking.fundtransfer.exception;
 
-import org.springframework.http.HttpStatus;
+public class DownstreamUnavailableException extends DownstreamException {
 
-public class DownstreamUnavailableException extends ApiException {
+    /** Used by the clients of the old synchronous flow. */
     public DownstreamUnavailableException(String message) {
-        super(HttpStatus.SERVICE_UNAVAILABLE, message);
+        this("unknown", "unknown", message, null);
+    }
+
+    public DownstreamUnavailableException(String target, String operation, String message, Throwable cause) {
+        super(DownstreamFailure.UNAVAILABLE.defaultStatus(), DownstreamFailure.UNAVAILABLE.code(), message,
+                target, operation, DownstreamFailure.UNAVAILABLE, null, cause);
     }
 }

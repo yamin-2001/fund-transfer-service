@@ -1,5 +1,6 @@
 package com.banking.fundtransfer.exception;
 
+import com.banking.fundtransfer.observability.CurrentTrace;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -14,11 +15,18 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.time.LocalDateTime;
 import java.util.stream.Collectors;
+import org.springframework.http.HttpHeaders;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    private final CurrentTrace currentTrace;
+
+    public GlobalExceptionHandler(CurrentTrace currentTrace) {
+        this.currentTrace = currentTrace;
+    }
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApi(ApiException ex) {
@@ -68,14 +76,31 @@ public class GlobalExceptionHandler {
         log.error("Unhandled error in the fund transfer service", ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong");
     }
+    @ExceptionHandler(DownstreamException.class)
+    public ResponseEntity<ErrorResponse> handleDownstream(DownstreamException ex) {
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(ex.getStatus());
+        if (ex.getRetryAfterSeconds() != null) {
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()));
+        }
+        return response.body(body(ex.getStatus(), ex.getCode(), ex.getMessage()));
+    }
 
     private ResponseEntity<ErrorResponse> build(HttpStatus status, String message) {
-        ErrorResponse body = new ErrorResponse(
+        return build(status, status.name(), message);
+    }
+
+    private ResponseEntity<ErrorResponse> build(HttpStatus status, String code, String message) {
+        return ResponseEntity.status(status).body(body(status, code, message));
+    }
+
+    private ErrorResponse body(HttpStatus status, String code, String message) {
+        return new ErrorResponse(
                 LocalDateTime.now(),
                 status.value(),
                 status.getReasonPhrase(),
-                message
+                code,
+                message,
+                currentTrace.traceId()
         );
-        return ResponseEntity.status(status).body(body);
     }
 }

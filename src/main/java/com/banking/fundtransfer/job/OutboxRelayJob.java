@@ -17,7 +17,7 @@ package com.banking.fundtransfer.job;
 // * Publishes outbox rows to Kafka. Delivery is at least once: a crash after the publish but before the
 // * row is marked can publish the same event twice, which is why the consumer ignores repeated event ids.
 // * Assumes one running instance of this service.
-// */
+//
 //@Component
 public class OutboxRelayJob {
 //

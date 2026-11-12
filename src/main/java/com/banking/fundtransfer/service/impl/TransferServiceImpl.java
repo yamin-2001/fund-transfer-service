@@ -18,17 +18,7 @@ import com.banking.fundtransfer.dto.TransferResponse;
 import com.banking.fundtransfer.entity.Transfer;
 import com.banking.fundtransfer.entity.TransferStatus;
 import com.banking.fundtransfer.entity.TransferType;
-import com.banking.fundtransfer.exception.AccountNotFoundException;
-import com.banking.fundtransfer.exception.DownstreamUnavailableException;
-import com.banking.fundtransfer.exception.InsufficientBalanceException;
-import com.banking.fundtransfer.exception.InvalidTransferException;
-import com.banking.fundtransfer.exception.NotAccountOwnerException;
-import com.banking.fundtransfer.exception.OtpRejectedException;
-import com.banking.fundtransfer.exception.ResultUnconfirmedException;
-import com.banking.fundtransfer.exception.TooManyPendingTransfersException;
-import com.banking.fundtransfer.exception.TransferExpiredException;
-import com.banking.fundtransfer.exception.TransferInProgressException;
-import com.banking.fundtransfer.exception.TransferNotFoundException;
+import com.banking.fundtransfer.exception.*;
 import com.banking.fundtransfer.repository.TransferRepository;
 import com.banking.fundtransfer.service.NotificationRecipient;
 import com.banking.fundtransfer.service.TransferService;
@@ -232,7 +222,7 @@ public class TransferServiceImpl implements TransferService {
         ClientPayloads.OtpVerification verification;
         try {
             verification = otpClient.verifyOtp(transfer.getOtpId(), otp, id);
-        } catch (DownstreamUnavailableException ex) {
+        } catch (DownstreamException ex) {
             // OTP outcome unknown: put it back so the user can try again.
             transferRepository.transition(id, userId, TransferStatus.PROCESSING,
                     TransferStatus.PENDING_OTP, LocalDateTime.now());

@@ -43,7 +43,9 @@ eureka:
     prefer-ip-address: true
 
 app:
-
+  observability:
+    log-bodies: true
+    max-body-length: 2048
   services:
       account: ${ACCOUNT_SERVICE_URL:http://account-service}
       charge-fee: ${CHARGE_FEE_SERVICE_URL:http://charge-fee-service}
@@ -72,6 +74,12 @@ app:
     poll-interval-ms: 1000
     retention-days: 7
 management:
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+      tracing:
+        endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
   server:
     port: 18082
   endpoints:
@@ -82,3 +90,44 @@ management:
     distribution:
       percentiles-histogram:
         http.server.requests: true
+        api.calls: true
+        kafka.consume: true
+        client.calls: true
+
+logging:
+  structured:
+    format:
+      file: logstash
+    json:
+      add:
+        service: ${spring.application.name}
+  file:
+    name: ${BANKING_LOG_DIR:${user.home}/banking-logs}/${spring.application.name}.json
+  logback:
+    rollingpolicy:
+      max-file-size: 20MB
+      max-history: 3
+      total-size-cap: 200MB
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-duration-threshold: 4s
+        slow-call-rate-threshold: 80
+        wait-duration-in-open-state: 20s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+        record-exceptions:
+          - com.banking.fundtransfer.exception.DownstreamUnavailableException
+          - com.banking.fundtransfer.exception.DownstreamTimeoutException
+          - com.banking.fundtransfer.exception.DownstreamBadResponseException
+        ignore-exceptions:
+          - com.banking.fundtransfer.exception.DownstreamRejectedException
+    instances:
+      otp:
+        base-config: default

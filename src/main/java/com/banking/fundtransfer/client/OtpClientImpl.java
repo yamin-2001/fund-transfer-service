@@ -1,12 +1,15 @@
 package com.banking.fundtransfer.client;
 
 import com.banking.fundtransfer.exception.DownstreamUnavailableException;
+import com.banking.fundtransfer.resilience.DownstreamErrors;
+import com.banking.fundtransfer.resilience.ResilientCaller;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.util.Map;
 
@@ -14,11 +17,14 @@ import java.util.Map;
 public class OtpClientImpl implements OtpClient {
 
     private static final Logger log = LoggerFactory.getLogger(OtpClientImpl.class);
+    private static final String TARGET = "otp";
 
     private final RestClient restClient;
+    private final ResilientCaller resilient;
 
-    public OtpClientImpl(@Qualifier("otpRestClient") RestClient restClient) {
+    public OtpClientImpl(@Qualifier("otpRestClient") RestClient restClient, ResilientCaller resilient) {
         this.restClient = restClient;
+        this.resilient = resilient;
     }
 
     @Override
@@ -38,7 +44,7 @@ public class OtpClientImpl implements OtpClient {
                     .body(body)
                     .retrieve()
                     .body(ClientPayloads.OtpIssued.class);
-        } catch (RuntimeException ex) {
+        } catch (RestClientException | IllegalStateException ex) {
             log.error("OTP send failed: {}", ex.getMessage());
             throw new DownstreamUnavailableException("Could not send the OTP, please try again");
         }
@@ -51,6 +57,11 @@ public class OtpClientImpl implements OtpClient {
 
     @Override
     public ClientPayloads.OtpVerification verifyOtp(String otpId, String otp, String referenceId) {
+        // Never retried: a first attempt that timed out may already have used the code.
+        return resilient.call(TARGET, "verifyOtp", () -> doVerify(otpId, otp, referenceId));
+    }
+
+    private ClientPayloads.OtpVerification doVerify(String otpId, String otp, String referenceId) {
         Map<String, Object> body = Map.of(
                 "otpId", otpId,
                 "otp", otp,
@@ -65,13 +76,13 @@ public class OtpClientImpl implements OtpClient {
                     .body(body)
                     .retrieve()
                     .body(ClientPayloads.OtpVerification.class);
-        } catch (RuntimeException ex) {
-            log.error("OTP verify failed: {}", ex.getMessage());
-            throw new DownstreamUnavailableException("OTP service is unavailable, please try again");
+        } catch (RestClientException | IllegalStateException ex) {
+            // The client aspect from S3 logs the failure. Here it only gets its kind.
+            throw DownstreamErrors.translate(TARGET, "verifyOtp", ex);
         }
 
         if (result == null) {
-            throw new DownstreamUnavailableException("OTP service is unavailable, please try again");
+            throw DownstreamErrors.badResponse(TARGET, "verifyOtp", null);
         }
         return result;
     }
