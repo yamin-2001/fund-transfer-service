@@ -226,7 +226,7 @@ Body = `ErrorResponse` (`timestamp`, `status`, `error`, `message`) with `error` 
 ## Database
 
 Database: **`fund_transfer_db`** (`${DB_URL:jdbc:postgresql://localhost:5433/fund_transfer_db}`).
-User `${DB_USERNAME:banking_admin}`, password `${DB_PASSWORD:REDACTED}`.
+User `${DB_USERNAME}`, password `${DB_PASSWORD}` — both are mandatory and have no built-in default. Supply them through the root `.env` (see `.env.example`) or the environment.
 `spring.jpa.hibernate.ddl-auto: update`, `spring.jpa.open-in-view: false`.
 
 ### `transfers` — entity `com.banking.fundtransfer.entity.Transfer`
@@ -261,8 +261,7 @@ Index `idx_transfers_user_created (user_id, created_at)`.
 
 ### `transfers_status_check` — the allowed status values
 
-The constraint is defined in `postgres/init/03-fund-transfer-schema.sql` **and** repeated in
-`postgres/init/04-repair-schema.sql` (the repair script runs on every start of `run-all.sh`):
+The constraint must allow exactly these statuses:
 
 ```sql
 ALTER TABLE transfers DROP CONSTRAINT IF EXISTS transfers_status_check;
@@ -280,9 +279,21 @@ That is **17 values**, in this order:
 `BALANCE_CHECKING`, `OTP_PENDING`, `AWAITING_OTP`, `WITHDRAWING`, `DEPOSITING`, `COMPLETED`, `REVERSING`,
 `REVERSED`, `RECONCILIATION_REQUIRED`.
 
-Background from `03-fund-transfer-schema.sql` (verbatim): *"The status check constraint also only allowed
-the statuses of the original synchronous flow. Every saga status was rejected by it, so a saga transfer
-failed with 'new row for relation transfers violates check constraint transfers_status_check'."*
+Background: an earlier version of the constraint only allowed the statuses of the original synchronous
+flow. Every saga status was rejected by it, so a saga transfer failed with *"new row for relation
+transfers violates check constraint transfers_status_check"*.
+
+There is **no script that applies this any more** — neither `03-fund-transfer-schema.sql` nor
+`04-repair-schema.sql` exists, and no `run-all.sh` runs them. The table is created and kept in shape by
+Hibernate (`spring.jpa.hibernate.ddl-auto: update`). If you hit the constraint error against a database
+that predates the saga flow, drop the stale constraint by hand and let Hibernate recreate the table:
+
+```sql
+ALTER TABLE transfers DROP CONSTRAINT IF EXISTS transfers_status_check;
+```
+
+Restart the service afterwards so that `ddl-auto: update` re-applies the mapping. A fresh database
+never needs this.
 
 The Java enum `com.banking.fundtransfer.entity.TransferStatus` contains exactly the same 17 constants:
 
@@ -620,7 +631,7 @@ Other settings:
 | `management.endpoints.web.exposure.include` | `health,info,prometheus` |
 | `spring.datasource.url` | `${DB_URL:jdbc:postgresql://localhost:5433/fund_transfer_db}` |
 | `spring.datasource.username` | `${DB_USERNAME:banking_admin}` |
-| `spring.datasource.password` | `${DB_PASSWORD:REDACTED}` |
+| `spring.datasource.password` | `${DB_PASSWORD}` |
 | `spring.jpa.hibernate.ddl-auto` | `update` |
 | `spring.jpa.open-in-view` | `false` |
 | `spring.kafka.*` | identical to CBS (`bootstrap-servers ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}`, group id `fund-transfer-service`, `auto-offset-reset: earliest`, `enable-auto-commit: false`, `ack-mode: record`, `concurrency: 3`, `acks: all`, idempotence on, `linger.ms: 0`, `max.block.ms: 15000`, `request.timeout.ms: 5000`, `delivery.timeout.ms: 10000`) |
@@ -645,7 +656,7 @@ Disables Eureka (`eureka.client.enabled: false`) and pins the simple discovery i
 |---|---|---|
 | `DB_URL` | `jdbc:postgresql://localhost:5433/fund_transfer_db` | JDBC URL of the transfer database |
 | `DB_USERNAME` | `banking_admin` | database user |
-| `DB_PASSWORD` | `REDACTED` | database password |
+| `DB_PASSWORD` | *(no default — mandatory)* | database password |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka broker list |
 | `EUREKA_URL` | `http://localhost:8761/eureka` | Eureka registry URL |
 | `ACCOUNT_SERVICE_URL` | `http://account-service` | base URL of Account Service |
@@ -843,8 +854,8 @@ Prerequisites:
 - At request time: Account Service (8081), Charge Fee Service (8085), OTP Service (8086),
   Core Banking Service (8084) and Notification Service (8087).
 
-The database schema repair must run first (`postgres/init/04-repair-schema.sql`) — `run-all.sh` does
-this automatically on every start.
+The database schema is created by Hibernate (`ddl-auto: update`) on first start, so no separate
+schema script has to run before the service.
 
 Build and run:
 
@@ -875,7 +886,7 @@ Environment:
 ```bash
 export DB_URL='jdbc:postgresql://localhost:5433/fund_transfer_db'
 export DB_USERNAME='banking_admin'
-export DB_PASSWORD='REDACTED'
+export DB_PASSWORD='<your postgres password>'
 export KAFKA_BOOTSTRAP_SERVERS='localhost:9092'
 export EUREKA_URL='http://localhost:8761/eureka'
 export TRANSFER_SAGA_ENABLED='true'
@@ -972,7 +983,7 @@ curl -s http://localhost:8082/api/transfers \
 | `app.messaging.relay-interval-ms` | `1000` | outbox relay poll interval |
 | `spring.datasource.url` | `${DB_URL:jdbc:postgresql://localhost:5433/fund_transfer_db}` | database URL |
 | `spring.datasource.username` | `${DB_USERNAME:banking_admin}` | database user |
-| `spring.datasource.password` | `${DB_PASSWORD:REDACTED}` | database password |
+| `spring.datasource.password` | `${DB_PASSWORD}` | database password |
 | `spring.jpa.hibernate.ddl-auto` | `update` | schema is created/updated by Hibernate |
 | `spring.kafka.bootstrap-servers` | `${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}` | broker list |
 | `spring.kafka.consumer.group-id` | `fund-transfer-service` | consumer group |
@@ -1002,7 +1013,7 @@ curl -s http://localhost:8082/api/transfers \
 | `503`, `"Account service is unavailable, please try again"` | `account-service` is down | Check that port 8081 is up |
 | `503`, `"Could not send the OTP, please try again"` | `otp-service` is down | Check that port 8086 is up |
 | `500`, `"Something went wrong"` | An unhandled exception; the stack trace is in the service log | Read the log of the service on port 8082 |
-| `new row for relation transfers violates check constraint transfers_status_check` | The database has an old constraint that does not allow the saga statuses | Run `postgres/init/04-repair-schema.sql` (or `./run-all.sh`) |
+| `new row for relation transfers violates check constraint transfers_status_check` | The database has an old constraint that does not allow the saga statuses | Drop the stale constraint by hand (`ALTER TABLE transfers DROP CONSTRAINT IF EXISTS transfers_status_check;`) and restart the service so Hibernate recreates the table |
 | A transfer stays in `VALIDATING` forever | Account Service did not answer, or the outbox never drained | Check `outbox.pending.events` on port 18082 and the `saga.events` counter |
 | A transfer sits in `BALANCE_CHECKING` for 30 s and then fails with `BALANCE_CHECK_TIMEOUT` | CBS did not answer the `CheckBalance` command | Check `core-banking-service` and the `cbs.commands` topic |
 | A transfer is in `RECONCILIATION_REQUIRED` | CBS answered with a different amount, refused a reversal, or did not answer in time | A person has to finish it; a late CBS answer may still settle a `STEP_TIMEOUT` case |
@@ -1014,8 +1025,9 @@ curl -s http://localhost:8082/api/transfers \
   understands the 202 + poll flow. With the flag off, the controller returns 200 and the synchronous body.
 - **The flow of an existing transfer is decided by the row** (`transfers.flow = "SAGA"`), not by the setting,
   so toggling the flag never strands a running transfer.
-- **The `transfers_status_check` constraint must contain all 17 saga statuses**; the repair script
-  `postgres/init/04-repair-schema.sql` enforces this on every start of `run-all.sh`.
+- **The `transfers_status_check` constraint must contain all 17 saga statuses.** Hibernate manages the
+  table through `ddl-auto: update`, so a fresh database is always correct; a database carried over from
+  before the saga flow keeps the old constraint until it is dropped by hand.
 - **`TransferRecoveryRunner` is a no-op.** The whole body is commented out, so a transfer that was in
   `PROCESSING` when the service stopped is **not** recovered at startup. It stays where it is.
 - **`job/OutboxRelayJob` is entirely commented out.** The active relay is `messaging/OutboxRelay`, and the
